@@ -5,6 +5,7 @@ import {
   useScroll,
   useTransform,
   useReducedMotion,
+  useInView,
 } from "framer-motion";
 import {
   Menu,
@@ -56,21 +57,26 @@ export function HouseSigil() {
   );
 }
 export function SnowfallEffect({ gold = false }: { gold?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const visible = useInView(ref, { margin: "120px 0px" });
+  const reduced = useReducedMotion();
   return (
-    <div aria-hidden className={"flakes " + (gold ? "warm" : "")}>
-      {Array.from({ length: 88 }, (_, i) => (
-        <i
-          key={i}
-          style={{
-            left: ((i * 73) % 101) + "%",
-            width: 1 + (i % 4),
-            height: 1 + (i % 4),
-            opacity: 0.18 + (i % 6) / 10,
-            animationDuration: 8 + (i % 13) + "s",
-            animationDelay: -i * 2.7 + "s",
-          }}
-        />
-      ))}
+    <div ref={ref} aria-hidden className={"flakes " + (gold ? "warm" : "")}>
+      {visible &&
+        !reduced &&
+        Array.from({ length: 88 }, (_, i) => (
+          <i
+            key={i}
+            style={{
+              left: ((i * 73) % 101) + "%",
+              width: 1 + (i % 4),
+              height: 1 + (i % 4),
+              opacity: 0.18 + (i % 6) / 10,
+              animationDuration: 8 + (i % 13) + "s",
+              animationDelay: -i * 2.7 + "s",
+            }}
+          />
+        ))}
     </div>
   );
 }
@@ -116,9 +122,14 @@ export function Popup({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
+    const trigger = document.activeElement;
     const d = ref.current!;
     d.showModal();
-    return () => d.close();
+    return () => {
+      d.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected)
+        trigger.focus({ preventScroll: true });
+    };
   }, []);
   return (
     <dialog
@@ -208,11 +219,15 @@ export function Navigation() {
             <button
               aria-label="Toggle fullscreen"
               className="round"
-              onClick={() =>
-                full
-                  ? document.exitFullscreen()
-                  : document.documentElement.requestFullscreen()
-              }
+              aria-pressed={full}
+              onClick={async () => {
+                try {
+                  if (full) await document.exitFullscreen();
+                  else await document.documentElement.requestFullscreen();
+                } catch {
+                  enable(false);
+                }
+              }}
             >
               {full ? <Minimize /> : <Maximize />}
             </button>

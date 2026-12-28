@@ -40,6 +40,35 @@ const empty = {
   opened: false,
 };
 const storage = "unwritten-quest-v1";
+const answerKeys = new Set(
+  prompts.flatMap((list, level) => list.map((_, index) => level + "-" + index)),
+);
+function restore(raw: string): typeof empty {
+  const { level, index, done, answers, opened } = JSON.parse(raw);
+  const validLevel = (n: number) =>
+    Number.isInteger(n) && n >= 0 && n < prompts.length;
+  if (
+    !(level === -1
+      ? index === 0
+      : validLevel(level) &&
+        Number.isInteger(index) &&
+        index >= 0 &&
+        index < prompts[level].length) ||
+    !Array.isArray(done) ||
+    !done.every(validLevel) ||
+    new Set(done).size !== done.length ||
+    !answers ||
+    typeof answers !== "object" ||
+    Array.isArray(answers) ||
+    !Object.entries(answers).every(
+      ([key, value]) => answerKeys.has(key) && typeof value === "string",
+    ) ||
+    typeof opened !== "boolean" ||
+    (opened && done.length !== prompts.length)
+  )
+    throw new Error("Invalid quest progress");
+  return { level, index, done, answers, opened };
+}
 type Props = { i: number; value: string; pick: (s: string) => void };
 function ReflectionQuestion({ value, pick }: Props) {
   return (
@@ -215,20 +244,32 @@ export default function QuestEngine() {
   const [g, set] = useState(empty),
     [save, consent] = useState(false),
     [review, show] = useState(false),
-    [status, report] = useState("");
+    [status, report] = useState(""),
+    [warning, warn] = useState("");
   const { level: l, index: i, answers, done } = g,
     key = l + "-" + i,
-    complete = done.length === 5;
+    complete = done.length === prompts.length;
   useEffect(() => {
     try {
       const data = localStorage.getItem(storage);
-      if (data) {
-        set(JSON.parse(data));
+      if (data !== null) {
+        set(restore(data));
         consent(true);
       }
     } catch {
-      report("Saved progress unavailable.");
+      warn("Saved progress unavailable. You can still play without saving.");
     }
+    function onStorage(event: StorageEvent) {
+      if (
+        (event.key === storage || event.key === null) &&
+        event.newValue === null
+      ) {
+        consent(false);
+        warn("Saving was turned off in another tab.");
+      }
+    }
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, []);
   useEffect(() => {
     if (save)
@@ -236,7 +277,9 @@ export default function QuestEngine() {
         localStorage.setItem(storage, JSON.stringify(g));
       } catch {
         consent(false);
-        report("Couldn’t save on this device.");
+        warn(
+          "Couldn’t save changes. An earlier copy may remain on this device.",
+        );
       }
   }, [save, g]);
   function toggle() {
@@ -244,11 +287,12 @@ export default function QuestEngine() {
       try {
         localStorage.removeItem(storage);
       } catch {
-        report(
+        warn(
           "Couldn’t erase the saved copy. Clear this site's data in your browser.",
         );
         return;
       }
+    warn("");
     consent(!save);
   }
   function visit(level: number, index = 0) {
@@ -384,10 +428,12 @@ export default function QuestEngine() {
           progress and answers on this device
         </label>
         <div>
-          Private until you choose to share.{" "}
+          {save
+            ? "Anyone using this browser profile can read saved answers."
+            : "Answers stay in this tab unless you save or share."}{" "}
           <button onClick={inspect}>Review answers</button>
         </div>
-        {!review && status}
+        <div role="status">{warning}</div>
       </div>
       {review && (
         <Popup close={() => show(false)}>
@@ -410,7 +456,7 @@ export default function QuestEngine() {
               )}
             </div>
           )}
-          {status}
+          <div role="status">{status}</div>
           <button className="btn" onClick={() => show(false)}>
             Return to quest
           </button>
