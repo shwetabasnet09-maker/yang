@@ -43,6 +43,7 @@ const storage = "unwritten-quest-v1";
 const answerKeys = new Set(
   prompts.flatMap((list, level) => list.map((_, index) => level + "-" + index)),
 );
+
 function restore(raw: string): typeof empty {
   const { level, index, done, answers, opened } = JSON.parse(raw);
   const validLevel = (n: number) =>
